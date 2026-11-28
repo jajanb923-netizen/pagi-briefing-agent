@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Local end-to-end test for Pagi using stub gateway servers.
 
-Starts a fake Tavily + fake model gateway on localhost, then the real
-agent.py pointed at them, and exercises every endpoint. No real API keys,
+Starts fake Tavily / GitHub / model gateways on localhost, then the real
+agent.py pointed at them, and exercises every endpoint — first in Tavily
+mode, then in Repo Radar mode (SEARCH_PROVIDER=github). No real API keys,
 no real Groq tokens. Run: python3 test_local.py
 """
 import json
@@ -29,6 +30,20 @@ FAKE_RESULTS = {
     ]
 }
 
+FAKE_REPOS = {
+    "total_count": 2,
+    "items": [
+        {"full_name": "acme/agent-kit", "html_url": "https://github.com/acme/agent-kit",
+         "description": "A toolkit for building small agents.",
+         "stargazers_count": 1234, "language": "Python",
+         "updated_at": "2026-11-28T00:00:00Z"},
+        {"full_name": "acme/prompt-lab", "html_url": "https://github.com/acme/prompt-lab",
+         "description": "Experiment tracker for prompts.",
+         "stargazers_count": 567, "language": "TypeScript",
+         "updated_at": "2026-11-27T00:00:00Z"},
+    ],
+}
+
 
 class Stub(BaseHTTPRequestHandler):
     def _send(self, obj, status=200):
@@ -38,6 +53,13 @@ class Stub(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path.startswith("/github/search/repositories"):
+            assert "q=" in self.path, "github search must carry q"
+            self._send(FAKE_REPOS)
+        else:
+            self._send({"error": "unknown stub path"}, 404)
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -131,6 +153,47 @@ def main():
         check("UI serves HTML", s == 200)
     finally:
         agent.terminate()
+
+    # Phase 2: Repo Radar mode (SEARCH_PROVIDER=github)
+    tmp2 = tempfile.mkdtemp(prefix="pagi-test-gh-")
+    env2 = dict(os.environ,
+                PORT=str(AGENT_PORT), DATA_DIR=tmp2,
+                SEARCH_PROVIDER="github",
+                GITHUB_GATEWAY_URL=f"http://127.0.0.1:{STUB_PORT}/github",
+                MODEL_GATEWAY_URL=f"http://127.0.0.1:{STUB_PORT}/model",
+                MODEL_NAME="openai/gpt-oss-20b:free")
+    agent2 = subprocess.Popen([sys.executable, os.path.join(here, "agent.py")],
+                              env=env2, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+    try:
+        for _ in range(30):
+            try:
+                s, _ = http("GET", base + "/health")
+                if s == 200:
+                    break
+            except Exception:
+                time.sleep(0.3)
+        else:
+            print("FAIL: github-mode agent did not start")
+            print(agent2.stdout.read())
+            return 1
+
+        def check2(name, cond, extra=""):
+            checks.append((name, bool(cond)))
+            print(("PASS " if cond else "FAIL ") + name + (f" — {extra}" if extra else ""))
+
+        s, st = http("GET", base + "/api/status")
+        check2("github status shows provider", s == 200 and st.get("search_provider") == "github" and st.get("github_configured") and st.get("model_configured"), str(st))
+        s, b = http("POST", base + "/api/brief", {"topic": "AI agents", "lang": "en"})
+        check2("github POST /api/brief 200", s == 200, str(b)[:200])
+        check2("github sources are repos", s == 200 and len(b.get("sources", [])) == 2 and b["sources"][0]["title"] == "acme/agent-kit")
+        check2("github briefing text present", s == 200 and "Poin satu" in b.get("briefing", ""))
+        store2 = os.path.join(tmp2, "briefings.jsonl")
+        check2("github briefing persisted", os.path.exists(store2) and "AI agents" in open(store2).read())
+        s, html_page = http("GET", base + "/")
+        check2("github UI mentions repo", s == 200 and "repo GitHub" in html_page)
+    finally:
+        agent2.terminate()
         stub.shutdown()
 
     failed = [n for n, ok in checks if not ok]

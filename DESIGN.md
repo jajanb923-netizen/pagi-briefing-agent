@@ -107,6 +107,30 @@ menyiapkan briefing pagimu sebelum kamu bangun.
   dengan repo + demo video lokal (rekam UI lokal), tapi nilai "runs on Sprite"
   hilang — usahakan B1 hari ini.
 
+## KEPUTUSAN 28 Nov ~13:30 WIB — Rencana B JADI JALUR UTAMA (Repo Radar)
+Alasan: B2 (signup Tavily) dan B3 (buat key Groq) SAMA-SAMA mentok
+Cloudflare Turnstile di cloud browser; keduanya butuh langkah HP user yang
+hasilnya belum pasti, sementara waktu tersisa ~2 hari. Rencana B
+menghapus kedua blokir itu sekaligus:
+- Riset: **GitHub connector** (OAuth di dashboard Fly.io — user sudah login
+  GitHub di cloud browser, tanpa Turnstile, tanpa key, tanpa akun baru).
+  Gateway: `https://api.sprites.dev/v1/gateway/github/<conn-id>`,
+  `GET /search/repositories?q=...&sort=stars` — terverifikasi di docs
+  Fly.io (docs.fly.io/sprites/concepts/connectors, dibaca 28 Nov).
+- Model: **OpenRouter managed connector** (1 klik di dashboard, tanpa key,
+  model `:free` = $0; terverifikasi di docs yang sama).
+- Implementasi: `SEARCH_PROVIDER=github` di agent.py (dispatch di
+  `search_web()`; Tavily tetap ada sebagai varian). UI, prompt, dan
+  `/api/status` menyesuaikan provider. Tes lokal: **18/18 PASS**
+  (12 mode Tavily + 6 mode GitHub), 0 token Groq (stub model).
+- Rencana A (Tavily + Groq) TETAP di repo sebagai varian (deploy.sh
+  `SEARCH_PROVIDER=tavily`) — bukan dihapus, hanya bukan jalur deploy.
+- Yang masih butuh parent/browser (semua di dashboard Fly.io, browser yang
+  sudah login): (1) `sprite login` via URL OAuth CLI, (2) tambah GitHub
+  connector (OAuth approve) + grant akses ke Sprite `pagi`, (3) aktifkan
+  OpenRouter managed connector + grant akses ke Sprite `pagi`, (4) salin
+  kedua gateway URL dari halaman detail connector.
+
 ## Timeline
 - 28 Nov siang: kode + tes lokal + repo GitHub (push) + DESIGN/STATUS ini.
 - 28 Nov sore/malam: deploy ke Sprite begitu B1–B3 selesai (parent).

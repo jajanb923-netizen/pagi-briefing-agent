@@ -1,24 +1,43 @@
 #!/usr/bin/env bash
 # Pagi — deploy to a Fly.io Sprite.
 # Prerequisites:
-#   - sprite CLI authed:  sprite auth setup --token "org-slug/org-id/token-id/token-value"
+#   - sprite CLI authed:  `sprite login` (browser OAuth) or
+#     `sprite auth setup --token "org-slug/org-id/token-id/token-value"`
 #     (token comes from the Fly.io dashboard; never paste it in chat or in this repo)
-#   - Connectors created in the dashboard (Tavily + Groq Custom API) with access
+#   - Connectors created in the dashboard (see below) with access
 #     granted to sprites named pagi-*.
 #   - Env vars set (gateway URLs from the connector detail pages — these are
-#     NOT secrets: the gateway authenticates the calling Sprite, not the URL):
+#     NOT secrets: the gateway authenticates the calling Sprite, not the URL).
+#
+# Deploy modes (SEARCH_PROVIDER):
+#   github (default, Plan B — no third-party keys needed):
+#     - GitHub connector (OAuth in dashboard, no key to paste)
+#       GITHUB_GATEWAY_URL="https://api.sprites.dev/v1/gateway/github/<conn-id>"
+#     - OpenRouter managed connector (1 click in dashboard, no key; :free = $0)
+#       MODEL_GATEWAY_URL="https://api.sprites.dev/v1/gateway/openrouter/<conn-id>"
+#       MODEL_NAME="openai/gpt-oss-20b:free"
+#   tavily (Plan A — needs a Tavily key + a Groq key in the dashboard):
+#     - Tavily connector (community, bring your own key)
 #       TAVILY_GATEWAY_URL="https://api.sprites.dev/v1/gateway/tavily/<conn-id>"
+#     - Groq Custom API connector (base https://api.groq.com/openai/v1)
 #       MODEL_GATEWAY_URL="https://api.sprites.dev/v1/gateway/custom/<conn-id>"
-#       MODEL_NAME="openai/gpt-oss-20b"   (optional)
-# Usage: ./deploy.sh
+#       MODEL_NAME="openai/gpt-oss-20b"
+# Usage: SEARCH_PROVIDER=github GITHUB_GATEWAY_URL=... MODEL_GATEWAY_URL=... ./deploy.sh
 set -euo pipefail
 
 SPRITE="${SPRITE:-pagi}"
 ORG="${ORG:-jajan-bae}"
-MODEL_NAME="${MODEL_NAME:-openai/gpt-oss-20b}"
+SEARCH_PROVIDER="${SEARCH_PROVIDER:-github}"
+MODEL_NAME="${MODEL_NAME:-openai/gpt-oss-20b:free}"
 
-: "${TAVILY_GATEWAY_URL:?set TAVILY_GATEWAY_URL from the Tavily connector page}"
-: "${MODEL_GATEWAY_URL:?set MODEL_GATEWAY_URL from the Groq connector page}"
+if [ "$SEARCH_PROVIDER" = "github" ]; then
+  : "${GITHUB_GATEWAY_URL:?set GITHUB_GATEWAY_URL from the GitHub connector page}"
+elif [ "$SEARCH_PROVIDER" = "tavily" ]; then
+  : "${TAVILY_GATEWAY_URL:?set TAVILY_GATEWAY_URL from the Tavily connector page}"
+else
+  echo "SEARCH_PROVIDER must be github or tavily" >&2; exit 1
+fi
+: "${MODEL_GATEWAY_URL:?set MODEL_GATEWAY_URL from the model connector page}"
 
 export PATH="$HOME/.local/bin:$PATH"
 
@@ -44,8 +63,10 @@ cat > /tmp/pagi-service.json <<EOF
   "env": {
     "PORT": "8080",
     "DATA_DIR": "/app/data",
+    "SEARCH_PROVIDER": "$SEARCH_PROVIDER",
     "MODEL_NAME": "$MODEL_NAME",
-    "TAVILY_GATEWAY_URL": "$TAVILY_GATEWAY_URL",
+    "TAVILY_GATEWAY_URL": "${TAVILY_GATEWAY_URL:-}",
+    "GITHUB_GATEWAY_URL": "${GITHUB_GATEWAY_URL:-}",
     "MODEL_GATEWAY_URL": "$MODEL_GATEWAY_URL"
   },
   "http_port": 8080,

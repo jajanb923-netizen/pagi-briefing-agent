@@ -17,11 +17,21 @@ Design rules:
   (managed connector) without a code change.
 
 Environment:
+  SEARCH_PROVIDER     "tavily" (default) or "github" (Repo Radar fallback)
   TAVILY_GATEWAY_URL  e.g. https://api.sprites.dev/v1/gateway/tavily/<conn-id>
+  GITHUB_GATEWAY_URL  e.g. https://api.sprites.dev/v1/gateway/github/<conn-id>
   MODEL_GATEWAY_URL   e.g. https://api.sprites.dev/v1/gateway/custom/<conn-id>
-  MODEL_NAME          e.g. openai/gpt-oss-20b (default)
+                      or https://api.sprites.dev/v1/gateway/openrouter/<conn-id>
+  MODEL_NAME          e.g. openai/gpt-oss-20b (default; use the ":free"
+                      variant, e.g. openai/gpt-oss-20b:free, on OpenRouter)
   PORT                default 8080
   DATA_DIR            default ./data (briefings.jsonl lives here)
+
+Repo Radar mode (SEARCH_PROVIDER=github): instead of Tavily web search, the
+agent searches GitHub repositories for the topic through the Sprites GitHub
+connector (OAuth, no key) and briefs on the hottest matching repos. Same
+endpoints, same disk store, same model call — only the research source swaps.
+Use it when no Tavily key is available.
 
 Endpoints:
   GET  /                    web UI
@@ -38,6 +48,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -46,7 +57,9 @@ from pathlib import Path
 PORT = int(os.environ.get("PORT", "8080"))
 DATA_DIR = Path(os.environ.get("DATA_DIR", "./data"))
 STORE = DATA_DIR / "briefings.jsonl"
+SEARCH_PROVIDER = os.environ.get("SEARCH_PROVIDER", "tavily").strip().lower()
 TAVILY_GATEWAY_URL = os.environ.get("TAVILY_GATEWAY_URL", "").rstrip("/")
+GITHUB_GATEWAY_URL = os.environ.get("GITHUB_GATEWAY_URL", "").rstrip("/")
 MODEL_GATEWAY_URL = os.environ.get("MODEL_GATEWAY_URL", "").rstrip("/")
 MODEL_NAME = os.environ.get("MODEL_NAME", "openai/gpt-oss-20b")
 
@@ -94,7 +107,23 @@ def post_json(url, payload, timeout):
         raise RuntimeError(f"gateway unreachable: {e.reason}")
 
 
-def search_web(query):
+def get_json(url, timeout):
+    """GET JSON from a URL. No auth header: the Sprites gateway identifies
+    the calling Sprite and attaches the credential."""
+    req = urllib.request.Request(
+        url, method="GET", headers={"Accept": "application/vnd.github+json"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:500]
+        raise RuntimeError(f"gateway HTTP {e.code}: {detail}")
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"gateway unreachable: {e.reason}")
+
+
+def search_tavily(query):
     """Live web search through the Tavily connector (1 credit, basic)."""
     if not TAVILY_GATEWAY_URL:
         raise RuntimeError("Tavily connector not configured (TAVILY_GATEWAY_URL)")
@@ -122,6 +151,42 @@ def search_web(query):
     return results
 
 
+def search_github(query):
+    """Live repo search through the GitHub connector (Repo Radar mode).
+
+    Top matching repos by stars, via the gateway's /search/repositories.
+    No key is ever held: the gateway attaches the OAuth token.
+    """
+    if not GITHUB_GATEWAY_URL:
+        raise RuntimeError("GitHub connector not configured (GITHUB_GATEWAY_URL)")
+    q = urllib.parse.quote_plus(query)
+    url = (f"{GITHUB_GATEWAY_URL}/search/repositories?q={q}"
+           f"&sort=stars&order=desc&per_page={MAX_RESULTS}")
+    data = get_json(url, timeout=30)
+    results = []
+    for r in data.get("items", [])[:MAX_RESULTS]:
+        desc = (r.get("description") or "").strip()
+        meta = (f"★ {r.get('stargazers_count', 0)} · "
+                f"{r.get('language') or '—'} · "
+                f"updated {str(r.get('updated_at') or '')[:10]}")
+        results.append(
+            {
+                "title": (r.get("full_name") or "")[:200],
+                "url": r.get("html_url") or "",
+                "content": (desc + "\n" + meta)[:MAX_SOURCE_CHARS],
+            }
+        )
+    return results
+
+
+def search_web(query):
+    """Research step: Tavily web search by default, GitHub repo search in
+    Repo Radar mode (SEARCH_PROVIDER=github)."""
+    if SEARCH_PROVIDER == "github":
+        return search_github(query)
+    return search_tavily(query)
+
+
 def summarise(topic, lang, sources):
     """One model call through the gateway. Returns the briefing text."""
     if not MODEL_GATEWAY_URL:
@@ -130,8 +195,10 @@ def summarise(topic, lang, sources):
         f"[{i+1}] {s['title']}\n{s['url']}\n{s['content']}"
         for i, s in enumerate(sources)
     )
+    label = ("Hasil pencarian repo GitHub:" if SEARCH_PROVIDER == "github"
+             else "Hasil pencarian web hari ini:")
     user_prompt = (
-        f"Topik: {topic}\n\nHasil pencarian web hari ini:\n{context or '(tidak ada hasil)'}"
+        f"Topik: {topic}\n\n{label}\n{context or '(tidak ada hasil)'}"
         f"\n\nTulis briefing-nya."
     )
     data = post_json(
@@ -194,6 +261,15 @@ def make_briefing(topic, lang):
     return record
 
 
+UI_BLURB = {
+    "tavily": ("Minta topik apa pun. Pagi riset web live (connector Tavily), "
+               "merangkumnya (model via Sprites gateway), lalu menyimpan briefing "
+               "di disk Sprite yang persisten."),
+    "github": ("Minta topik apa pun. Pagi mencari repo GitHub terpanas untuk "
+               "topik itu (connector GitHub), merangkumnya jadi digest "
+               "(model via Sprites gateway), lalu menyimpan briefing di disk "
+               "Sprite yang persisten."),
+}
 UI_HTML = """<!doctype html>
 <html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -211,8 +287,7 @@ pre{white-space:pre-wrap;background:#f6f6f6;padding:1em;border-radius:8px}
 a{color:#7c3aed}
 </style></head><body>
 <h1>🌅 Pagi <small>— briefing agent yang tinggal di Fly.io Sprite</small></h1>
-<p>Minta topik apa pun. Pagi riset web live (connector Tavily), merangkumnya
-(model via Sprites gateway), lalu menyimpan briefing di disk Sprite yang persisten.</p>
+<p>__BLURB__</p>
 <form id="f">
 <input type="text" id="topic" placeholder="cth: berita AI hari ini / kabar timnas Indonesia" maxlength="200" required>
 <select id="lang"><option value="id">Bahasa Indonesia</option><option value="en">English</option></select>
@@ -277,12 +352,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path == "/":
-            self._send(200, UI_HTML, "text/html; charset=utf-8")
+            blurb = UI_BLURB.get(SEARCH_PROVIDER, UI_BLURB["tavily"])
+            self._send(200, UI_HTML.replace("__BLURB__", blurb),
+                       "text/html; charset=utf-8")
         elif path == "/health":
             self._json(200, {"ok": True, "agent": "pagi", "model": MODEL_NAME,
+                             "search_provider": SEARCH_PROVIDER,
                              "briefings": len(load_briefings())})
         elif path == "/api/status":
-            self._json(200, {"tavily_configured": bool(TAVILY_GATEWAY_URL),
+            self._json(200, {"search_provider": SEARCH_PROVIDER,
+                             "tavily_configured": bool(TAVILY_GATEWAY_URL),
+                             "github_configured": bool(GITHUB_GATEWAY_URL),
                              "model_configured": bool(MODEL_GATEWAY_URL),
                              "model": MODEL_NAME})
         elif path == "/api/briefings":
@@ -332,8 +412,9 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
-    log(f"Pagi listening on :{PORT} model={MODEL_NAME} "
+    log(f"Pagi listening on :{PORT} search={SEARCH_PROVIDER} model={MODEL_NAME} "
         f"tavily={'yes' if TAVILY_GATEWAY_URL else 'no'} "
+        f"github={'yes' if GITHUB_GATEWAY_URL else 'no'} "
         f"model_gw={'yes' if MODEL_GATEWAY_URL else 'no'}")
     server.serve_forever()
 

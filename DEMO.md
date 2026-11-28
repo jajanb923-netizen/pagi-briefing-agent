@@ -3,8 +3,9 @@
 ## Demo video (60–90 detik, direkam dari browser/terminal)
 
 1. **Buka URL Sprite** `https://pagi-jajan-bae.sprites.app/` — tampil UI Pagi.
-2. **Ketik topik** `berita AI hari ini` → klik "Buatkan briefing".
-   Tunggu ~10–30 detik → briefing muncul + daftar sumber (judul + URL).
+2. **Ketik topik** `AI agents` → klik "Buatkan briefing".
+   Tunggu ~10–30 detik → digest repo muncul (nama repo + ★ + bahasa + alasan
+   menarik) + daftar sumber (link GitHub).
 3. **Tunjukkan persistence (ini poin Sprite-nya):**
    ```bash
    sprite exec -s pagi -- ls -la /app/data/ && cat /app/data/briefings.jsonl | head -c 600
@@ -26,10 +27,11 @@ Judul:
 
 Isi:
 > Pagi ("morning" in Indonesian) is my Hacksgiving entry: a personal agent
-> that lives on a Sprite. Give it a topic, it searches the live web through
-> the Tavily connector, writes a short cited briefing with Groq (gpt-oss-20b)
-> through a Custom API connector, and saves every briefing to the Sprite's
-> persistent disk — so briefings survive sleep, wake, and checkpoints.
+> that lives on a Sprite. Give it a topic, it finds the hottest GitHub repos
+> about it through the GitHub connector, writes a short digest with
+> OpenRouter (gpt-oss-20b:free) through the managed connector, and saves
+> every briefing to the Sprite's persistent disk — so briefings survive
+> sleep, wake, and checkpoints.
 >
 > The agent holds zero credentials: it only knows gateway URLs, the Sprites
 > gateway attaches the keys. Code is stdlib-only Python, one file.
@@ -52,7 +54,7 @@ Catatan:
 - [ ] Email: jajanb923@gmail.com (+ email akun Fly.io sama)
 - [ ] Nama agen: Pagi
 - [ ] Deskripsi: 1–2 kalimat (dari README)
-- [ ] Connector: Tavily + Groq (Custom API)
+- [ ] Connector: GitHub (OAuth) + OpenRouter managed (`openai/gpt-oss-20b:free`)
 - [ ] Link kode: https://github.com/jajanb923-netizen/pagi-briefing-agent
 - [ ] Link demo: https://pagi-jajan-bae.sprites.app/
 - [ ] Link post Reddit: <URL post setelah terbit>
