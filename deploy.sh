@@ -81,8 +81,11 @@ sprite api -o "$ORG" "/v1/sprites/$SPRITE/services/pagi/start" -- -X POST
 
 echo "== 6. Health check (wakes the sprite; may take ~30s cold) =="
 sprite info -o "$ORG" -s "$SPRITE"
+# NOTE: the Sprite's real URL is https://pagi-b63rf.sprites.app — NOT
+# ${SPRITE}-${ORG}.sprites.app (that guess was wrong; verified 28 Nov).
+HEALTH_URL="${SPRITE_URL:-https://pagi-b63rf.sprites.app}"
 for i in $(seq 1 12); do
-  if curl -fsS "https://${SPRITE}-${ORG}.sprites.app/health" 2>/dev/null; then
+  if curl -fsS "${HEALTH_URL}/health" 2>/dev/null; then
     echo; echo "OK — Pagi is live."
     exit 0
   fi

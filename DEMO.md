@@ -2,7 +2,7 @@
 
 ## Demo video (60–90 detik, direkam dari browser/terminal)
 
-1. **Buka URL Sprite** `https://pagi-jajan-bae.sprites.app/` — tampil UI Pagi.
+1. **Buka URL Sprite** `https://pagi-b63rf.sprites.app/` — tampil UI Pagi.
 2. **Ketik topik** `AI agents` → klik "Buatkan briefing".
    Tunggu ~10–30 detik → digest repo muncul (nama repo + ★ + bahasa + alasan
    menarik) + daftar sumber (link GitHub).
@@ -36,7 +36,7 @@ Isi:
 > The agent holds zero credentials: it only knows gateway URLs, the Sprites
 > gateway attaches the keys. Code is stdlib-only Python, one file.
 >
-> 🔗 Live demo: https://pagi-jajan-bae.sprites.app/
+> 🔗 Live demo: https://pagi-b63rf.sprites.app/
 > 🔗 Code: https://github.com/jajanb923-netizen/pagi-briefing-agent
 > @flydotio — built for Hacksgiving 2026! 🥧
 >
@@ -56,6 +56,6 @@ Catatan:
 - [ ] Deskripsi: 1–2 kalimat (dari README)
 - [ ] Connector: GitHub (OAuth) + OpenRouter managed (`openai/gpt-oss-20b:free`)
 - [ ] Link kode: https://github.com/jajanb923-netizen/pagi-briefing-agent
-- [ ] Link demo: https://pagi-jajan-bae.sprites.app/
+- [ ] Link demo: https://pagi-b63rf.sprites.app/
 - [ ] Link post Reddit: <URL post setelah terbit>
 - Deadline: 29 Nov 23:59 PST = 30 Nov 15:59 WIB (target 29 Nov malam WIB)

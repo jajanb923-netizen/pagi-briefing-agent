@@ -14,7 +14,7 @@ why it's notable, with stars, language, and links. The same agent also
 supports a Tavily web-news mode (see DESIGN.md) with no code change: only
 the research source swaps via `SEARCH_PROVIDER`.
 
-- 🚀 **Live demo:** https://pagi-jajan-bae.sprites.app/ *(live after deploy — see STATUS.md)*
+- 🚀 **Live demo:** https://pagi-b63rf.sprites.app/ *(live after deploy — see STATUS.md)*
 - 🏆 **Hacksgiving 2026:** https://fly.io/hacksgiving/
 
 ## What it does
@@ -79,8 +79,8 @@ MODEL_NAME="openai/gpt-oss-20b:free" \
   bash deploy.sh
 
 # 5. Try it
-curl https://pagi-<org>.sprites.app/health
-curl -X POST https://pagi-<org>.sprites.app/api/brief \
+curl https://pagi-b63rf.sprites.app/health
+curl -X POST https://pagi-b63rf.sprites.app/api/brief \
   -H 'Content-Type: application/json' \
   -d '{"topic": "AI agents", "lang": "id"}'
 ```
